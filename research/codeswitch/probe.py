@@ -42,7 +42,7 @@ sys.path.insert(0, str(HERE.parents[1] / "Backend"))
 from backend_M11_Voice_Engine.keys import KeyRing, load_keys  # noqa: E402
 
 DATASET = "SPRINGLab/IndicTTS-Hindi"
-AGENT = "AI-Interviewer/1.0 (+https://github.com/MNEMOS-PREP)"
+AGENT = "AI-Interviewer/1.0 (+https://github.com/WePrepare)"
 URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 CACHE = HERE / "cache"
 ENGLISH = HERE.parent / "wer" / "cache"
