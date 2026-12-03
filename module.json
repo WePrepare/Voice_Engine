@@ -2,7 +2,7 @@
   "module": "M11",
   "name": "Voice & Conversation Engine",
   "spec": "plan_in_depth/M11_Voice_Engine.md",
-  "repo": "https://github.com/MNEMOS-PREP/Voice_Engine",
+  "repo": "https://github.com/WePrepare/Voice_Engine",
   "owner": "E2",
   "phase": "3",
   "ports": {
@@ -10,7 +10,7 @@
     "frontend": 5211
   },
   "core": {
-    "repo": "https://github.com/MNEMOS-PREP/Platform_Core",
+    "repo": "https://github.com/WePrepare/Platform_Core",
     "version": "v0.14.0"
   },
 
@@ -32,7 +32,7 @@
     {
       "module": "M06",
       "name": "Mock Interview Engine",
-      "repo": "https://github.com/MNEMOS-PREP/Mock_Interview_Engine",
+      "repo": "https://github.com/WePrepare/Mock_Interview_Engine",
       "reason": "the interviewers M11 gives a voice to - each persona's voice_id and opening line - and the interviews the latency ledger is kept for",
       "on_missing": "The interviewers aren't available right now, so the voice check plays one sample voice instead of each of theirs.",
       "base_url": "http://127.0.0.1:8106",

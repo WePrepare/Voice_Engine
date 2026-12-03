@@ -63,7 +63,7 @@ from .keys import KeyRing
 ASR_MODEL = os.getenv("M11_ASR_MODEL", "whisper-large-v3-turbo")
 URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 #: Groq is behind Cloudflare, which refuses Python's default agent (error 1010).
-USER_AGENT = "AI-Interviewer/1.0 (+https://github.com/MNEMOS-PREP)"
+USER_AGENT = "AI-Interviewer/1.0 (+https://github.com/WePrepare)"
 #: Groq's own limit is 25 MB; a five-minute answer at 16 kHz WAV is ~10 MB.
 MAX_AUDIO_BYTES = 12 * 1024 * 1024
 #: A word below this confidence is a word nobody should quote.

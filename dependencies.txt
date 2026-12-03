@@ -1,6 +1,6 @@
 ===============================================================================
   M11 - VOICE & CONVERSATION ENGINE - DEPENDENCIES
-  Repo: https://github.com/MNEMOS-PREP/Voice_Engine
+  Repo: https://github.com/WePrepare/Voice_Engine
   Spec: plan_in_depth/M11_Voice_Engine.md   (Revision 2)
   Last updated: 2026-10-05
 ===============================================================================

@@ -48,7 +48,7 @@ DATASET = "SPRINGLab/IndicTTS-English"
 TOTAL = 151_640
 MODELS = ("whisper-large-v3-turbo", "whisper-large-v3")
 URL = "https://api.groq.com/openai/v1/audio/transcriptions"
-AGENT = "AI-Interviewer/1.0 (+https://github.com/MNEMOS-PREP)"
+AGENT = "AI-Interviewer/1.0 (+https://github.com/WePrepare)"
 CACHE = HERE / "cache"
 
 
