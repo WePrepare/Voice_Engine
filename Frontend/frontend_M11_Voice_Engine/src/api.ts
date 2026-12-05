@@ -62,10 +62,29 @@ export function useCast() {
   });
 }
 
+/**
+ * `/v1/deps` as M11 answers it: a bare list.
+ *
+ * Every module serves that path, and only the shell's dev server routes it to
+ * the screen asking. Where that routing is missing (the production build),
+ * another module's `{module, dependencies}` arrives, and `.find` on it throws
+ * (Deployment_Analysis e2e, 2026-12-05: M02's and M06's screens went blank so).
+ * An answer that is not M11's reads as no rows, never as a crash and never as
+ * another module's list.
+ */
+export function asOwnDeps(payload: unknown): DependencyStatus[] {
+  if (Array.isArray(payload)) return payload as DependencyStatus[];
+  if (payload && typeof payload === "object" && (payload as { module?: unknown }).module === "M11") {
+    const list = (payload as { dependencies?: unknown }).dependencies;
+    return Array.isArray(list) ? (list as DependencyStatus[]) : [];
+  }
+  return [];
+}
+
 export function useDeps() {
   return useQuery({
     queryKey: m11Keys.deps,
-    queryFn: () => api.get<DependencyStatus[]>("/v1/deps"),
+    queryFn: async () => asOwnDeps(await api.get<unknown>("/v1/deps")),
     staleTime: 30_000,
   });
 }
