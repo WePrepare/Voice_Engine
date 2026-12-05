@@ -384,6 +384,14 @@ DECODER_PROMPT_S = float(os.getenv("M11_TTS_DECODER_PROMPT_S", "4"))
 #: Threads for the decoder, which runs beside the language model.
 DECODER_THREADS = int(os.getenv("M11_TTS_DECODER_THREADS", "4"))
 
+#: Seconds a failed load waits before the next try: the 1st, 2nd, then every
+#: later one (2026-12-05). `start` used to try again at once, and every page
+#: asks `/voice/engine` each half-minute, so a model that could not load was
+#: loaded again and again for good: gigabytes read, the CPU never idle, and
+#: every other answer slow (the deployment clearance measured `/voice/faces`
+#: at a 7.9 s median while it did). A download that failed once still retries.
+RETRY_AFTER_S = (60, 300, 900)
+
 
 class EngineUnavailable(RuntimeError):
     """The server voice cannot speak right now; the browser voice should."""
@@ -443,6 +451,9 @@ class Engine:
         self.live_precision = live if live and live != self.precision else None
         self.state = "off"
         self.reason = "not started"
+        #: Failed loads in a row, and when (time.monotonic) the next may start.
+        self._failures = 0
+        self._retry_at = 0.0
         self._lock = threading.Lock()
         self._start_lock = threading.Lock()
         self._memory: OrderedDict[str, bytes] = OrderedDict()
@@ -480,6 +491,8 @@ class Engine:
         with self._start_lock:
             if self.state in ("loading", "ready"):
                 return
+            if self.state == "failed" and time.monotonic() < self._retry_at:
+                return  # it says "failed" and why; the browser's voice speaks
             if os.getenv("M11_TTS", "on").lower() in ("off", "0", "false"):
                 self.state, self.reason = "off", "turned off (M11_TTS=off)"
                 return
@@ -614,11 +627,19 @@ class Engine:
                 "some encoded" if "speech_encoder" in self._sessions else "all kept",
             )
             live = f" (live lines {self.live_precision})" if self._live else ""
+            self._failures = 0
             self.state, self.reason = "ready", f"{len(self._conds)} voices, {self.precision}{live}"
             log.info("M11 TTS ready in %.0fs: %s", time.perf_counter() - t0, self.reason)
         except Exception as exc:  # noqa: BLE001 - a failed load is a state, not a crash
-            self.state, self.reason = "failed", f"{type(exc).__name__}: {exc}"
-            log.warning("M11 TTS failed to load: %s", self.reason)
+            self._failed(exc)
+
+    def _failed(self, exc: BaseException) -> None:
+        """A load that failed: say so, and wait before the next try."""
+        self._failures += 1
+        wait = RETRY_AFTER_S[min(self._failures, len(RETRY_AFTER_S)) - 1]
+        self._retry_at = time.monotonic() + wait
+        self.state, self.reason = "failed", f"{type(exc).__name__}: {exc}"
+        log.warning("M11 TTS failed to load (next try in %d s): %s", wait, self.reason)
 
     def _begin(self) -> None:
         """With the models loaded: each voice's conditioning run once, and the

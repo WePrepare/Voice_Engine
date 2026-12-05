@@ -228,6 +228,58 @@ def test_turned_off_it_says_so_and_why():
     assert engine.state == "off" and "M11_TTS" in engine.reason
 
 
+def _failing_engine(monkeypatch) -> tuple[tts.Engine, list[str]]:
+    """An engine whose model cannot load, as with one of its files missing:
+    the real load, failing at its first file."""
+    import huggingface_hub
+
+    monkeypatch.setenv("M11_TTS", "on")
+    tries: list[str] = []
+
+    def missing(*_args, **_kwargs):
+        tries.append("load")
+        raise FileNotFoundError("language_model_int8_rr.onnx.data")
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", missing)
+    return tts.Engine(tts.Cast.load()), tries
+
+
+def _ask(engine: tts.Engine) -> None:
+    """What GET /voice/engine does: start (idempotent), then read the state."""
+    import time
+
+    engine.start()
+    deadline = time.monotonic() + 30
+    while engine.state == "loading" and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+
+def test_a_failed_load_is_not_tried_again_at_once(monkeypatch):
+    # Every page asks /voice/engine each half-minute, and asking starts a load:
+    # retried at once, a model that cannot load was read again for good and the
+    # module crawled (the deployment clearance: /voice/faces 7.9 s median).
+    engine, tries = _failing_engine(monkeypatch)
+    _ask(engine)
+    assert engine.state == "failed" and "onnx.data" in engine.reason
+    for _ in range(5):
+        _ask(engine)
+    assert len(tries) == 1
+    assert engine.state == "failed"  # still says why; the browser's voice speaks
+
+
+def test_a_failed_load_is_tried_again_later_and_waits_longer_each_time(monkeypatch):
+    import time
+
+    engine, tries = _failing_engine(monkeypatch)
+    waits = []
+    for _ in range(4):
+        engine._retry_at = 0.0  # the wait is over
+        _ask(engine)
+        waits.append(round(engine._retry_at - time.monotonic()))
+    assert len(tries) == 4
+    assert waits == [60, 300, 900, 900]
+
+
 def test_a_line_said_once_is_never_made_again():
     engine = FakeEngine()
     voice = engine.cast.resolve(persona_id="professor")
