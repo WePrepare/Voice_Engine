@@ -19,7 +19,7 @@ from typing import Any, Literal
 
 from ai_core.db import get_session
 from ai_core.dependencies import DependencyStatus
-from ai_core.guard import require_role
+from ai_core.guard import require_candidate, require_role
 from ai_core.identity import Principal, Role
 from ai_core.timeutil import utcnow
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
@@ -800,6 +800,30 @@ def kept_answer_audio(session_id: uuid.UUID, turn_id: uuid.UUID) -> Response:
         media_type="audio/wav",
         headers={"Cache-Control": "private, no-store"},
     )
+
+
+@router.delete("/voice/candidate/{candidate_id}", tags=["rights"])
+def erase_candidate(
+    candidate_id: str,
+    principal: Principal | None = Depends(enforce_access),
+    db: Session = Depends(get_session),
+) -> dict:
+    """Settings' "Delete everything", M11's part (2026-12-10): every kept spoken answer (the
+    rows AND the audio files), line timing and lexicon flag held on this student. The student
+    or an admin only."""
+    from .erase import erase
+
+    require_candidate(principal, candidate_id)
+    sessions = {
+        row.session_id
+        for row in db.exec(select(KeptAnswer).where(KeptAnswer.candidate_id == candidate_id)).all()
+    }
+    removed = erase(db, candidate_id)
+    for session_id in sessions:
+        kept.forget(session_id)
+    if sessions:
+        removed["kept_audio_folders"] = len(sessions)
+    return {"module": "M11", "candidate_id": candidate_id, "deleted": removed}
 
 
 @router.delete("/voice/{session_id}/audio", status_code=204, tags=["voice"])
