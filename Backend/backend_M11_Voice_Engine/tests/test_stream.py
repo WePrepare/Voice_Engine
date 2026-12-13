@@ -17,7 +17,12 @@ import pytest
 from backend_M11_Voice_Engine import stream, tts
 
 from .conftest import student
-from .test_tts_parallel import engine, seconds  # noqa: F401  (the fixture)
+from .test_tts_parallel import make_engine, seconds
+
+
+@pytest.fixture
+def engine(monkeypatch):
+    return make_engine(monkeypatch)
 
 S = stream.SAMPLES_PER_TOKEN
 

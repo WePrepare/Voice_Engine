@@ -126,8 +126,8 @@ def fake_sample(logits, generated, _rng, **_):
     return tts.STOP_SPEECH if generated.size + 1 >= max(1, target) else 100
 
 
-@pytest.fixture
-def engine(monkeypatch):
+def make_engine(monkeypatch):
+    """An engine on fake sessions, three rows at a time (also test_stream.py's)."""
     monkeypatch.setattr(tts, "sample_next", fake_sample)
     monkeypatch.setattr(tts, "NUM_KV_HEADS", 2)
     monkeypatch.setattr(tts, "HEAD_DIM", 3)
@@ -149,6 +149,11 @@ def engine(monkeypatch):
     e._begin()
     e.state, e.reason = "ready", "fake sessions"
     return e
+
+
+@pytest.fixture
+def engine(monkeypatch):
+    return make_engine(monkeypatch)
 
 
 def seconds(data: bytes) -> float:

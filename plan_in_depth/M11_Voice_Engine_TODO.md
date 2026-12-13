@@ -21,13 +21,63 @@ Legend: ✅ done · 🟡 partly done · ⬜ not started
 
 ---
 
+### 2026-10-26 — abhinav's last voice commit merged, and a crash fixed (`c65ec7b`, `28db005`)
+
+- ✅ **Merged c32cf3e with parts held back.** Taken: sampling temperature
+  0.8 → 0.5 (his read-back of 151 names: 73 exact at 0.5 against 62 at 0.8).
+  Held back: `startup_founder` → `indictts-048013`, a higher-register voice four
+  women speak in, for a persona authored `en-IN-male-casual` — and M06's persona
+  file still names `indictts-012635`, which the parity test reads; and his
+  `voices/lexicon.json`, which applies the team's respellings in every voice
+  again (measured 10-12: 190 name-voice pairs broken against 88 fixed) and adds
+  36 unheard names. It is kept whole as
+  `research/lexicon/team_lexicon_2026-10-22.json`.
+- ⬜ **Next for names:** `names_ab.py run plain`, `run respelled`, then
+  `decide research/lexicon/team_lexicon_2026-10-22.json` — at temperature 0.5,
+  which the 10-12 scopes were not measured at.
+- ✅ **`speak` could raise instead of speaking.** With no parallel making, a
+  sentence made while its request waited for the lock came back as three values
+  where `speak` takes four: a `ValueError`, not the line.
+- ✅ **The latency harness's student voice** was `dailytalk-0`, retired on
+  10-11, so it was quietly the default voice two panelists speak in. It now
+  takes a roster voice the room has not played.
+- 🟡 `test_a_line_made_ahead_is_made_by_the_main_model_and_preferred` failed
+  once under a loaded CPU (its 5 s wait ran out and the live model raced the
+  main one); it passes alone. A timing test, not a product defect. 147 tests.
+
+### 2026-10-23 — the "um"s and "uh"s, kept (`7043463`)
+
+- ✅ **Whisper keeps filled pauses now.** On the question alone as its prompt
+  it wrote down none of 53, so M06's delivery notes never had any to count.
+  The prompt now ends on a line written the way people talk
+  (`asr.SPOKEN_STYLE`): it kept 65 of 97 across two sets of clips, invented
+  none on clean speech, and wrote the other words more accurately (WER 10.5%
+  → 6.5%). Hindi detection was unchanged (16 of 16).
+  `research/fillers` (DisfluencySpeech, Apache-2.0; one key, paced). M06
+  names them in its notes since `11ec08c`.
+- ⬜ **Still owed:** the same measure on real Indian-English interview
+  answers, from consenting students; "er", "ah" and "hmm" were not measured.
+
 ### Voice — open problems, their causes, and the plan (2026-10-10, to work on)
 
 What is still wrong with the voice, each with its cause as measured (or
 marked unconfirmed) and the fix the user chose (their notes, 2026-10-10),
 fitted to how M11 works. **The GPU is not for now** (the user's call).
 
-1. ⬜ **Long silences in the opening** — 23.8, 11.4, 11.0 s in a clean live
+1. ✅ **Done 2026-10-11.** Measured, not guessed: the plan page's pieces
+   and the room's are the same (8 of 8, `sentencesOf` both sides); with M11
+   ready the whole opening is made while the plan is read (all hits, joins
+   0.09–0.34 s, the room driven headless with every voice request logged).
+   It failed when M11 was **still loading**: the plan page asked once and
+   gave up, and the room's first line chose the browser's voice for the
+   whole interview. Core v0.31.0: `prepareLine` waits for M11 (≤ 3 min);
+   the room's first line waits ≤ 15 s, then starts in the browser's voice and
+   moves to M11's from the first line after it is ready (verified live).
+   M11's load cut from ~85 s to **16 s** (`0ec9b1c`: voice encodings kept,
+   prefixes lazy). And the candidate questions are made a piece of each in
+   turn (`prepareLines`, M06 `eaa4779`): an alternative asked no longer
+   waits 4–6 s for its second piece.
+   *Was:* **Long silences in the opening** — 23.8, 11.4, 11.0 s in a clean live
    run (CPU free, stock phrases made). *Cause unconfirmed:* the plan page
    should have made the opening ahead (~25 s of audio, ~18–20 s to make at
    fp32); suspected (a) what the plan page makes is not what the room asks
@@ -37,7 +87,15 @@ fitted to how M11 works. **The GPU is not for now** (the user's call).
    pieces key by key; make both go through the same text normalisation and
    `sentencesOf`, names filled the same way, so every piece made ahead is
    found. Then the Start button can wait for M11's `ready` on the opening.
-2. ⬜ **The reply after an answer: 9.5 / 10.5 / 4.9 s to first sound**
+2. ✅ **Done 2026-10-11.** Split from the ledger: the live run's 9.5 and
+   10.6 s were **M06 8+ s** (answer → line) + voice 1.4–2 s. That night the
+   guard took 6.3 s and the strategist 6.7 s against 1.5 s and 4 s timeouts
+   (`urlopen` bounds each read, not the call); normally 0.3 s and 0.7 s.
+   M06 `cdceaff`: wall-clock deadlines (the guard fails open, the move comes
+   from the rules), every step timed in the log. Now: M06 0.76–0.95 s, a
+   reply heard 2.33 s after the answer. FR-11.20's 1.2 s still needs the
+   faster machine.
+   *Was:* **The reply after an answer: 9.5 / 10.5 / 4.9 s to first sound**
    (FR-11.20 wants p95 ≤ 1.2 s; the best here was p50 2.5 s). *Causes:* M06
    writes the reply with the language model before any audio can start; the
    reply is made live (int8), and nothing plays until its first sentence is
@@ -46,7 +104,22 @@ fitted to how M11 works. **The GPU is not for now** (the user's call).
    `first_token_at`, `landed_at`, `first_audio_at`, plus M06's own model time):
    network/model, synthesis to first audio, the pause — then work on the
    largest.
-3. ⬜ **A gap before a long sentence** (the user's `demo_2`). *Causes:* (A)
+3. 🟡 **2026-10-12: streaming is in, and on this laptop it cannot help.**
+   abhinav's `stream.py` and `/voice/speak_stream` are merged (`761cbed`):
+   1 s pieces with 1 s of context, crossfaded, played only once the buffer
+   cannot run dry, not streamed when the making is too slow to gain. Timed
+   here on fresh long sentences: it never started early, and took 3–6 s
+   longer than the whole sentence (as abhinav measured: 42.8 s streamed
+   against 31.8 s whole). Live speech is made at ~0.75× real time on this
+   CPU (8.4 s of speech in 11–12 s: ~5 s choosing tokens, ~4 s decoding),
+   with 8-bit or 7-bit int8 alike. A GPU decoder (GTX 1650: 0.12–0.19× real
+   time) would let it stream; the GPU is not for now. Left to try on the
+   CPU: the decoder in int8. The room does not call `speak_stream` yet.
+   **Tried 2026-10-12, not adopted** (`research/listening/decoder_int8.md`):
+   the int8 decoder sounds the same but runs at 0.37x real time against
+   fp32's 0.40; 8 threads 0.41. The decoder is ~0.4x real time on this CPU
+   whatever is done: streaming waits for a GPU decoder.
+   *Was:* **A gap before a long sentence** (the user's `demo_2`). *Causes:* (A)
    the CPU shared with a face build — fixed, builds wait during interviews
    (`8913aa2`); (B) a sentence with no comma is one piece, and one row of
    three makes ~19 speech tokens/s where speech needs 25, so a long piece
@@ -58,7 +131,15 @@ fitted to how M11 works. **The GPU is not for now** (the user's call).
    each chunk put on the room's one Web Audio track as it arrives (barge-in
    stops it as now). Keeps the sentence's own tune; first sound after ~1 s
    whatever its length. Test the seams first, with M11 stopped (RAM).
-4. ⬜ **Identifiers read wrong** — `emp_id` heard as "Benite", `dept_id` as
+4. ✅ **Done 2026-10-12.** Core v0.32.0–v0.34.0: identifiers by shape
+   (`Employees(emp_id, …)` "Employees, with employee ID, …", `COUNT(*)`
+   "count star", `OrderID` "Order ID", `log_b a` "log base B of A", `f(n)`
+   "F of N", comparisons in words). And a seam fixed: Core rewrote `O(n)`
+   to "O of n" before M11's probed `notation.py` could make it "order N",
+   so every big-O went out in the form its probe rejected; ported to Core.
+   `research/lexicon/identifiers.py` on all eight voices: 69 of 96 sayings
+   whole; "dept" → "department" earned an entry (8 of 8); "AS PATH" none.
+   *Was:* **Identifiers read wrong** — `emp_id` heard as "Benite", `dept_id` as
    "deputy". *Cause:* `speakable()` only turns `_` into a space; "emp", "dept"
    and `Employees(…)` reach the voice as written. *Fix:* the lexicon
    (EC-11.11) — scan the question bank for identifiers (`snake_case`,
@@ -67,7 +148,13 @@ fitted to how M11 works. **The GPU is not for now** (the user's call).
    "department I D"); a table's columns said as a list. Chatterbox takes
    text, not SSML or phonemes, so entries are respellings, kept per voice
    where one voice needs its own.
-5. ⬜ **The browser's 3D heads share the CPU with the voice** — unmeasured.
+5. ✅ **Done 2026-10-12** (`research/listening/heads_cpu.md`): measured in
+   the real room, live speech was made at 2.2x real time with two 3D heads
+   open against 1.0x with photos — the renderer drew at 60 frames a second
+   (~1.9 cores, and the integrated GPU's share of the power). Core v0.35.0
+   paces each head: 30 a second while it speaks (lip sync's rate), 15
+   otherwise — 0.4 cores, speech at 1.5x real time.
+   *Was:* **The browser's 3D heads share the CPU with the voice** — unmeasured.
    *Fix:* measure the room's CPU with heads on and off during a line; if it
    matters, draw only the speaker's head at full rate and the others slower
    (or as their photo), or move the renderer off the main thread.
@@ -81,7 +168,16 @@ fitted to how M11 works. **The GPU is not for now** (the user's call).
    DirectML on the Iris Xe crashed or recompiled per length. FR-11.20 /
    AC-11.1 stay open until a faster machine.
 
-**Order:** 1 → 2 → 3 → 4 → 5 → 6.
+**Order:** ~~1~~ → ~~2~~ → 3 (hardware: a GPU decoder) → ~~4~~ → ~~5~~ → 6.
+
+**2026-10-12 — the team's branches, merged** (`761cbed`, M06 `2bbcba5`):
+int8 with 7-bit weights by default (8-bit spoke gibberish on CPUs without
+VNNI), the opt-in DirectML decoder, streaming, the listening-test cast
+(eight voices kept; `Cast.resolve` now gives a man's voice to a man before
+the accent), and 155 name respellings. Measured before keeping them
+(`research/lexicon/names_ab.py`, 1,240 sayings each way): recognisable as
+written 1,125, respelled 1,023; a respelling fixed 88 name-voice pairs and
+broke 190 — kept wherever it did not break the name (`e9ddcc8`).
 
 ### 2026-10-10 — a photo for everyone; where the user's gaps came from; faces checked for marks
 

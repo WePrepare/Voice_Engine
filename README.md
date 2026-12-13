@@ -23,7 +23,7 @@ Tests need no network and no API key.
 
 | Half | Where | Why |
 |---|---|---|
-| The interviewer's voice in the browser (choosing a voice per persona, speaking a sentence at a time, stopping, the mouth) | `src/voice/` in [`@ai/core`](https://github.com/MNEMOS-PREP/Platform_Core), since v0.14.0 | More than one module speaks. A copy per module drifts. Changes are planned here and released through core |
+| The interviewer's voice in the browser (choosing a voice per persona, speaking a sentence at a time, stopping, the mouth) | `src/voice/` in [`@ai/core`](https://github.com/WePrepare/Platform_Core), since v0.14.0 | More than one module speaks. A copy per module drifts. Changes are planned here and released through core |
 | What outlives a page: the latency ledger, stored audio, server ASR with word timestamps | `Backend/backend_M11_Voice_Engine` | This repo |
 | M11's own screens (`/voice`) | `Frontend/frontend_M11_Voice_Engine` | This repo, mounted by Platform_Shell |
 

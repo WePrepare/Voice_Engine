@@ -78,6 +78,8 @@ HERE = Path(__file__).resolve().parent
 VOICES_DIR = HERE / "voices"
 CAST_FILE = VOICES_DIR / "cast.json"
 CACHE_DIR = Path(os.getenv("M11_TTS_CACHE") or HERE.parent / ".tts_cache")
+#: Each cast voice's encoding (the speech encoder's outputs), kept between starts.
+COND_CACHE = CACHE_DIR / "conds"
 
 MODEL_ID = "ResembleAI/chatterbox-turbo-ONNX"
 SAMPLE_RATE = 24_000
@@ -152,6 +154,14 @@ class Cast:
                 ),
                 key=lambda v: v.key,
             )
+            if not fits and register is not None:
+                # No voice of that accent and register (2026-10-11: the roster
+                # kept after the team's listening test has no foreign man):
+                # the register first — a man's voice for a man — the accent second.
+                fits = sorted(
+                    (v for v in self.voices.values() if v.register == register),
+                    key=lambda v: v.key,
+                )
             if fits:
                 # Spread unknown personas across the voices that fit, the same
                 # way every time, rather than all onto the first.
@@ -374,6 +384,14 @@ DECODER_PROMPT_S = float(os.getenv("M11_TTS_DECODER_PROMPT_S", "4"))
 #: Threads for the decoder, which runs beside the language model.
 DECODER_THREADS = int(os.getenv("M11_TTS_DECODER_THREADS", "4"))
 
+#: Seconds a failed load waits before the next try: the 1st, 2nd, then every
+#: later one (2026-12-05). `start` used to try again at once, and every page
+#: asks `/voice/engine` each half-minute, so a model that could not load was
+#: loaded again and again for good: gigabytes read, the CPU never idle, and
+#: every other answer slow (the deployment clearance measured `/voice/faces`
+#: at a 7.9 s median while it did). A download that failed once still retries.
+RETRY_AFTER_S = (60, 300, 900)
+
 
 class EngineUnavailable(RuntimeError):
     """The server voice cannot speak right now; the browser voice should."""
@@ -433,6 +451,9 @@ class Engine:
         self.live_precision = live if live and live != self.precision else None
         self.state = "off"
         self.reason = "not started"
+        #: Failed loads in a row, and when (time.monotonic) the next may start.
+        self._failures = 0
+        self._retry_at = 0.0
         self._lock = threading.Lock()
         self._start_lock = threading.Lock()
         self._memory: OrderedDict[str, bytes] = OrderedDict()
@@ -454,6 +475,7 @@ class Engine:
         self._decode: queue.PriorityQueue[tuple[bool, int, int, _Row]] = queue.PriorityQueue()
         self._prefix: dict[str, dict[str, Any]] = {}
         self._prefix_live: dict[str, dict[str, Any]] = {}
+        self._parallel = False
         #: Live sentences in the language model right now (its thread's count).
         self._live_rows = 0
         self._kv: list[tuple[str, Any]] = []
@@ -469,6 +491,8 @@ class Engine:
         with self._start_lock:
             if self.state in ("loading", "ready"):
                 return
+            if self.state == "failed" and time.monotonic() < self._retry_at:
+                return  # it says "failed" and why; the browser's voice speaks
             if os.getenv("M11_TTS", "on").lower() in ("off", "0", "false"):
                 self.state, self.reason = "off", "turned off (M11_TTS=off)"
                 return
@@ -501,7 +525,7 @@ class Engine:
                 hf_hub_download(MODEL_ID, subfolder="onnx", filename=f"{name}{suffix}.onnx_data")
                 return path
 
-            for name in ("speech_encoder", "embed_tokens", "language_model", "conditional_decoder"):
+            for name in ("embed_tokens", "language_model", "conditional_decoder"):
                 dtype = self.precision if name == "language_model" else "fp32"
                 providers = (
                     decoder_providers(onnxruntime.get_available_providers(), DECODER_DEVICE)
@@ -537,7 +561,36 @@ class Engine:
                 )
             self._tokenizer = Tokenizer.from_file(hf_hub_download(MODEL_ID, "tokenizer.json"))
             self._rng = np.random.default_rng()
+            t_models = time.perf_counter()
+            encoder = graph("speech_encoder", "fp32")
             for voice in self.cast.voices.values():
+                # A voice's encoding is kept (2026-10-11: encoding all 14 at
+                # each start was 22 s of the 62 before M11 could speak); the
+                # encoder is loaded only for a voice not kept, or changed.
+                kept = COND_CACHE / f"{voice.key}.npz"
+                stat = voice.file.stat()
+                revision = Path(encoder).parent.parent.name
+                made_from = (
+                    ENGINE_VERSION,
+                    revision,
+                    stat.st_size,
+                    stat.st_mtime_ns,
+                    DECODER_PROMPT_S,
+                )
+                meta = "|".join(map(str, made_from))
+                try:
+                    with np.load(kept) as z:
+                        if str(z["meta"]) == meta:
+                            self._conds[voice.key] = tuple(
+                                z[name] for name in ("cond", "prompt", "spk_emb", "spk_feat")
+                            )
+                            continue
+                except (OSError, KeyError, ValueError):
+                    pass
+                if "speech_encoder" not in self._sessions:
+                    self._sessions["speech_encoder"] = onnxruntime.InferenceSession(
+                        encoder, session_options(onnxruntime, "speech_encoder")
+                    )
                 audio, rate = soundfile.read(voice.file, dtype="float32")
                 if rate != SAMPLE_RATE:
                     raise ValueError(
@@ -556,13 +609,37 @@ class Engine:
                     spk_emb,
                     spk_feat[:, -2 * keep :],
                 )
+                try:
+                    COND_CACHE.mkdir(parents=True, exist_ok=True)
+                    c, pr, se, sf = self._conds[voice.key]
+                    np.savez(kept, meta=np.array(meta), cond=c, prompt=pr, spk_emb=se, spk_feat=sf)
+                except OSError as exc:
+                    log.info("M11 voice encoding not kept: %s", exc)
+            t_voices = time.perf_counter()
             self._begin()
+            # Where the load's time goes (2026-10-11: ~85 s, and a mock begun
+            # before it ended opened in the browser's voice).
+            log.info(
+                "M11 TTS load: models %.1fs, %d voices %.1fs (%s)",
+                t_models - t0,
+                len(self._conds),
+                t_voices - t_models,
+                "some encoded" if "speech_encoder" in self._sessions else "all kept",
+            )
             live = f" (live lines {self.live_precision})" if self._live else ""
+            self._failures = 0
             self.state, self.reason = "ready", f"{len(self._conds)} voices, {self.precision}{live}"
             log.info("M11 TTS ready in %.0fs: %s", time.perf_counter() - t0, self.reason)
         except Exception as exc:  # noqa: BLE001 - a failed load is a state, not a crash
-            self.state, self.reason = "failed", f"{type(exc).__name__}: {exc}"
-            log.warning("M11 TTS failed to load: %s", self.reason)
+            self._failed(exc)
+
+    def _failed(self, exc: BaseException) -> None:
+        """A load that failed: say so, and wait before the next try."""
+        self._failures += 1
+        wait = RETRY_AFTER_S[min(self._failures, len(RETRY_AFTER_S)) - 1]
+        self._retry_at = time.monotonic() + wait
+        self.state, self.reason = "failed", f"{type(exc).__name__}: {exc}"
+        log.warning("M11 TTS failed to load (next try in %d s): %s", wait, self.reason)
 
     def _begin(self) -> None:
         """With the models loaded: each voice's conditioning run once, and the
@@ -575,14 +652,12 @@ class Engine:
             for x in lm.get_inputs()
             if "past_key_values" in x.name
         ]
-        # Every sentence starts with its voice's conditioning: run it once,
-        # through each language model.
-        for key, (cond, *_) in self._conds.items():
-            n = cond.shape[1]
-            mask, pos = np.ones((1, n), np.int64), np.arange(n)[np.newaxis, :]
-            self._prefix[key] = self._run_lm(cond, self._empty(1), mask, pos)[1]
-            if self._live:
-                self._prefix_live[key] = self._run_lm(cond, self._empty(1), mask, pos, fast=True)[1]
+        # Every sentence starts with its voice's conditioning, run once
+        # through each language model — by the language model's own thread
+        # (`_prefix_for`): while nobody is waiting yet, or when the voice's
+        # first sentence starts. Run here for every voice it was 14 s of the
+        # 62 before M11 could speak (2026-10-11).
+        self._parallel = True
         self._warm_decoder()
         threading.Thread(target=self._make_loop, name="m11-tts-make", daemon=True).start()
         threading.Thread(target=self._decode_loop, name="m11-tts-decode", daemon=True).start()
@@ -692,7 +767,7 @@ class Engine:
         warm = level > 0
         pieces = [(self.prepare(raw, voice), voice) for raw, voice in sentences]
         ready = [bool(text) and self.cached(text, voice) is not None for text, voice in pieces]
-        if not self._prefix or self.state != "ready":
+        if not self._parallel or self.state != "ready":
             return 0, ready
         todo = [
             (text, voice)
@@ -762,15 +837,15 @@ class Engine:
         if self.state != "ready":
             raise EngineUnavailable(self.reason)
         t0 = time.perf_counter()
-        if self._prefix:
+        if self._parallel:
             job, _ = self._enqueue(text, voice, line or "*")
             wav = job.result()
             return wav, False, round((time.perf_counter() - t0) * 1000), job.stored_as or job.key
         # No parallel making (a fake engine in tests): one at a time, here.
         with self._lock:
-            hit = self.cached(text, voice)  # made while this request waited
+            hit = self.cached_keyed(text, voice)  # made while this request waited
             if hit is not None:
-                return hit, True, 0
+                return hit[0], True, 0, hit[1]
             data = to_wav(self._synthesize(text, voice))
         key = self.cache_key(text, voice)
         self._remember(key, data)
@@ -804,7 +879,7 @@ class Engine:
             return
         if self.state != "ready":
             raise EngineUnavailable(self.reason)
-        if not self._prefix:  # no parallel making (a fake engine): whole
+        if not self._parallel:  # no parallel making (a fake engine): whole
             data, _, _, key = self.speak_keyed(text, voice, line)
             yield _samples_of(data), key
             return
@@ -974,6 +1049,14 @@ class Engine:
         same logits as alone, checked to the last digit (threads.md)."""
         rows: list[_Row] = []
         kv: dict[str, Any] = {}
+        # Each voice's conditioning while nobody is waiting yet; a voice asked
+        # for sooner is run when its sentence starts.
+        for key in list(self._conds):
+            if self._queue or self._warm:
+                break
+            self._prefix_for(key, False)
+            if self._live:
+                self._prefix_for(key, True)
         while True:
             with self._jobs:
                 while not rows and not self._queue and not self._warm:
@@ -1028,6 +1111,19 @@ class Engine:
                     self._fail(job, f"{type(exc).__name__}: {exc}")
                 rows, kv = [], {}
 
+    def _prefix_for(self, key: str, fast: bool) -> dict[str, Any]:
+        """A voice's conditioning through a language model: run the first time
+        it is needed, then kept. Only the language model's thread calls it."""
+        import numpy as np
+
+        store = self._prefix_live if fast and self._live else self._prefix
+        if key not in store:
+            cond = self._conds[key][0]
+            n = cond.shape[1]
+            mask, pos = np.ones((1, n), np.int64), np.arange(n)[np.newaxis, :]
+            store[key] = self._run_lm(cond, self._empty(1), mask, pos, fast)[1]
+        return store[key]
+
     def _without(self, kv: dict[str, Any], rows: list[_Row], gone: list[int]) -> dict[str, Any]:
         """Rows taken out of the batch (warm ones, making way); the cache keeps
         the rest, as when rows finish."""
@@ -1045,7 +1141,7 @@ class Engine:
         if job.done.is_set():
             return kv
         fast = job.fast and self._live
-        prefix = (self._prefix_live if fast else self._prefix)[job.voice.key]
+        prefix = self._prefix_for(job.voice.key, fast)
         start = next(iter(prefix.values())).shape[2]
         ids = np.array([self._tokenizer.encode(job.text).ids], dtype=np.int64)
         embeds = self._sessions["embed_tokens"].run(None, {"input_ids": ids})[0]

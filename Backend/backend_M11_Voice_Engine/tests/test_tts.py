@@ -8,6 +8,7 @@ the cache, what a caller gets when the voice is not ready — is the real code.
 from __future__ import annotations
 
 import io
+import json
 import pathlib
 import uuid
 import wave
@@ -23,6 +24,13 @@ M06_PERSONAS = (
     pathlib.Path(__file__).resolve().parents[4]
     / "Mock_Interview_Engine/Backend/backend_M06_Mock_Interview_Engine/personas"
 )
+#: M16's counselors (2026-10-29): the people who talk a student through a
+#: report. Theirs is the `counsel_` part of the cast.
+M16_COUNSELORS = (
+    pathlib.Path(__file__).resolve().parents[4]
+    / "Counselor/Backend/backend_M16_Counselor/counselors.json"
+)
+COUNSELOR = "counsel_"
 
 
 class FakeEngine(tts.Engine):
@@ -61,7 +69,16 @@ def test_every_m06_interviewer_is_cast_and_no_one_else_is():
     not here would speak in a voice nobody chose."""
     personas = {p.stem for p in M06_PERSONAS.glob("*.yaml")}
     cast = tts.Cast.load()
-    assert set(cast.cast) == personas
+    assert {p for p in cast.cast if not p.startswith(COUNSELOR)} == personas
+
+
+@pytest.mark.skipif(not M16_COUNSELORS.exists(), reason="M16 is not checked out next door")
+def test_every_m16_counselor_is_cast_and_no_one_else_is():
+    """The same rule for M16's counselors, read from M16's own file."""
+    listed = json.loads(M16_COUNSELORS.read_text(encoding="utf-8"))["counselors"]
+    counselors = {c["id"] for c in listed}
+    cast = tts.Cast.load()
+    assert {p for p in cast.cast if p.startswith(COUNSELOR)} == counselors
 
 
 #: The seven the team cast in its blind listening test (2026-10-06).
@@ -85,7 +102,10 @@ def test_the_roster_is_mostly_indian_and_every_interviewer_sounds_different():
     cast = tts.Cast.load()
     voices = [cast.voices[k] for k in cast.cast.values()]
     first = [cast.cast[p] for p in FIRST_SEVEN]
-    assert len(set(first)) == len(first)
+    # 2026-10-11: the team's listening test kept eight voices of fourteen,
+    # and two of the first seven (professor, startup_founder) now share one.
+    # Never at one table: M06 seats no two who share a voice (`Persona.sound`).
+    assert len(set(first)) >= len(first) - 1, "the first seven: at most one shared voice"
     assert set(cast.cast.values()) == set(cast.voices), "every voice is someone's"
     indian = sum(v.accent == "indian" for v in voices)
     assert indian > len(voices) / 2 and indian < len(voices)
@@ -126,25 +146,27 @@ def test_an_uncast_persona_gets_a_voice_that_fits_what_it_asked_for():
     cast = tts.Cast.load()
     indian_higher = cast.resolve(persona_id="new_one", voice_id="en-IN-female-warm")
     assert (indian_higher.accent, indian_higher.register) == ("indian", "higher")
-    # No foreign lower voice is left in the roster (2026-10-11: Indian
-    # voices throughout): a request for one still gets a voice, never an error.
+    # No foreign man in the roster since the 2026-10-11 listening test: a man's
+    # voice still, the accent given up before the register.
     foreign_lower = cast.resolve(persona_id="visitor", voice_id="en-US-male-brisk")
-    assert foreign_lower.key in cast.voices
+    assert foreign_lower.register == "lower"
     # The same persona gets the same voice every time.
     assert cast.resolve(persona_id="new_one", voice_id="en-IN-female-warm") == indian_higher
 
 
 def test_an_explicit_voice_wins_and_nonsense_falls_back_to_the_default():
     cast = tts.Cast.load()
-    assert cast.resolve(persona_id="friendly_recruiter", voice="indictts-048013").key == "indictts-048013"
+    other = next(k for k in cast.voices if k != cast.cast["friendly_recruiter"])
+    assert cast.resolve(persona_id="friendly_recruiter", voice=other).key == other
     assert cast.resolve(voice_id="a nice voice").key == cast.default
 
 
 def test_a_cast_naming_a_voice_that_does_not_exist_is_refused_at_load(tmp_path):
+    voice = tts.Cast.load().cast["startup_founder"]
     raw = (
         (tts.CAST_FILE)
         .read_text(encoding="utf-8")
-        .replace('"startup_founder": "indictts-048013"', '"startup_founder": "ghost"')
+        .replace(f'"startup_founder": "{voice}"', '"startup_founder": "ghost"')
     )
     bad = tmp_path / "cast.json"
     bad.write_text(raw, encoding="utf-8")
@@ -206,6 +228,58 @@ def test_turned_off_it_says_so_and_why():
     assert engine.state == "off" and "M11_TTS" in engine.reason
 
 
+def _failing_engine(monkeypatch) -> tuple[tts.Engine, list[str]]:
+    """An engine whose model cannot load, as with one of its files missing:
+    the real load, failing at its first file."""
+    import huggingface_hub
+
+    monkeypatch.setenv("M11_TTS", "on")
+    tries: list[str] = []
+
+    def missing(*_args, **_kwargs):
+        tries.append("load")
+        raise FileNotFoundError("language_model_int8_rr.onnx.data")
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", missing)
+    return tts.Engine(tts.Cast.load()), tries
+
+
+def _ask(engine: tts.Engine) -> None:
+    """What GET /voice/engine does: start (idempotent), then read the state."""
+    import time
+
+    engine.start()
+    deadline = time.monotonic() + 30
+    while engine.state == "loading" and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+
+def test_a_failed_load_is_not_tried_again_at_once(monkeypatch):
+    # Every page asks /voice/engine each half-minute, and asking starts a load:
+    # retried at once, a model that cannot load was read again for good and the
+    # module crawled (the deployment clearance: /voice/faces 7.9 s median).
+    engine, tries = _failing_engine(monkeypatch)
+    _ask(engine)
+    assert engine.state == "failed" and "onnx.data" in engine.reason
+    for _ in range(5):
+        _ask(engine)
+    assert len(tries) == 1
+    assert engine.state == "failed"  # still says why; the browser's voice speaks
+
+
+def test_a_failed_load_is_tried_again_later_and_waits_longer_each_time(monkeypatch):
+    import time
+
+    engine, tries = _failing_engine(monkeypatch)
+    waits = []
+    for _ in range(4):
+        engine._retry_at = 0.0  # the wait is over
+        _ask(engine)
+        waits.append(round(engine._retry_at - time.monotonic()))
+    assert len(tries) == 4
+    assert waits == [60, 300, 900, 900]
+
+
 def test_a_line_said_once_is_never_made_again():
     engine = FakeEngine()
     voice = engine.cast.resolve(persona_id="professor")
@@ -216,6 +290,22 @@ def test_a_line_said_once_is_never_made_again():
     # And it survives a restart: a new engine reads the disk cache.
     fresh = FakeEngine()
     assert fresh.speak("Let's think about this carefully.", voice)[1] is True and fresh.made == []
+
+
+def test_a_line_made_while_the_request_waited_is_said_with_its_key(monkeypatch):
+    """Not in the cache when asked, there by the time the lock is held (made
+    by the request before it): said from the cache, with the key it is kept
+    under — `speak` takes four values from `speak_keyed`, and this path gave
+    three (a ValueError, not a line)."""
+    engine = FakeEngine()
+    voice = engine.cast.resolve(persona_id="professor")
+    said = engine.prepare("Made while you waited.", voice)
+    key = engine.cache_key(said, voice)
+    hits = iter([None, (b"RIFF made", key)])
+    monkeypatch.setattr(engine, "cached_keyed", lambda text, v: next(hits))
+    monkeypatch.setattr(engine, "cached", lambda text, v: b"RIFF made")
+    assert engine.speak("Made while you waited.", voice) == (b"RIFF made", True, 0)
+    assert engine.made == []
 
 
 def test_a_cached_line_plays_even_while_the_model_is_loading():

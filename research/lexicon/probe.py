@@ -32,7 +32,7 @@ from backend_M11_Voice_Engine.keys import KeyRing, load_keys  # noqa: E402
 
 M11, M04, M06 = "http://127.0.0.1:8111", "http://127.0.0.1:8104", "http://127.0.0.1:8106"
 WHO = {"X-Role": "student", "X-Candidate-Id": "59ea5ceb-8fdd-4e17-a552-49fa68781f10"}
-AGENT = "AI-Interviewer/1.0 (+https://github.com/MNEMOS-PREP)"
+AGENT = "AI-Interviewer/1.0 (+https://github.com/WePrepare)"
 #: The panel's most-heard voice, and an Indian voice for the names.
 VOICES = ("chatterbox-default", "indictts-022743")
 
