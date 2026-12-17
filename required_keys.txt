@@ -23,3 +23,16 @@
 
                     Without it: the browser's own recognition (en-IN) takes the
                     spoken answer, as M06 does today - no word timestamps.
+
+-------------------------------------------------------------------------------
+  STUDENTS' OWN KEYS (2026-12-17)
+-------------------------------------------------------------------------------
+
+  STUDENT_KEYS      Whose Groq key pays for turning a student's speech into text.
+                      prefer    the student's, if they saved one in Settings,
+                                else GROQ_API_KEYS (default)
+                      required  only the student's
+                      off       always GROQ_API_KEYS
+                    Set the same value in every module.
+
+                    The key comes from M04, so M04_BASE_URL must reach it.
