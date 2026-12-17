@@ -56,6 +56,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
+from ai_core import student_keys
 from pydantic import BaseModel
 
 from .keys import KeyRing
@@ -142,11 +143,25 @@ def ring() -> KeyRing:
     return _ring
 
 
+def keys_now() -> KeyRing:
+    """The keys this call may use: the speaker's own when they saved one, else the
+    platform's (`ai_core.student_keys`)."""
+    platform = ring()
+    usable = student_keys.keys_for("groq", platform.keys)
+    return platform if usable == platform.keys else KeyRing(keys=usable)
+
+
+def _no_key() -> str:
+    if student_keys.acting() and student_keys.required():
+        return "Add your Groq key in Settings first."
+    return "No Groq key is configured."
+
+
 def state() -> dict[str, Any]:
     """Whether recognition can run, and if not, why — in words for the team."""
-    keys = ring()
+    keys = keys_now()
     if not keys:
-        return {"available": False, "model": ASR_MODEL, "reason": "No Groq key is configured."}
+        return {"available": False, "model": ASR_MODEL, "reason": _no_key()}
     return {"available": True, "model": ASR_MODEL, "reason": f"{len(keys)} key(s)"}
 
 
@@ -219,9 +234,9 @@ def transcribe(
         raise ValueError("No audio.")
     if len(audio) > MAX_AUDIO_BYTES:
         raise ValueError("That answer is too long to transcribe in one piece.")
-    keys = ring()
+    keys = keys_now()
     if not keys:
-        raise AsrUnavailable("No Groq key is configured.")
+        raise AsrUnavailable(_no_key())
     prompt = prompt_for(context)
     forced = None if LANGUAGE == "auto" else LANGUAGE
     result = _ask(keys, audio, content_type, prompt, forced)
@@ -229,6 +244,13 @@ def transcribe(
         # Detected as a language nobody here answers in: heard again as English.
         result = _ask(keys, audio, content_type, prompt, "en")
     return result
+
+
+def _detail(exc: urllib.error.HTTPError) -> str:
+    try:
+        return exc.read().decode("utf-8", "replace")[:300]
+    except Exception:  # noqa: BLE001 - the reason is a courtesy; the refusal is not
+        return ""
 
 
 def _ask(
@@ -249,6 +271,7 @@ def _ask(
             raw = _transport(URL, body, headers, 30.0)
         except urllib.error.HTTPError as exc:
             last = f"HTTP {exc.code}"
+            student_keys.note_refusal(exc.code, _detail(exc), key)
             if exc.code in (401, 403, 429):
                 continue  # this key is spent or refused; the next may not be
             raise AsrUnavailable(f"The recogniser refused the audio ({last}).") from None
