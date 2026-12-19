@@ -8,6 +8,7 @@ stopped, before this is switched on in a room (TODO, open problem 3).
 
 from __future__ import annotations
 
+import sys
 import time
 import uuid
 
@@ -184,9 +185,10 @@ def test_a_short_sentence_is_one_piece_not_a_stutter(engine):
     assert len(pieces) == 1
 
 
-def test_a_stream_that_cannot_be_made_raises_as_speak_does(engine):
+def test_a_stream_that_cannot_be_made_raises_as_speak_does(engine, monkeypatch):
     engine.state, engine.reason = "off", "turned off"
     voice = engine.cast.resolve(persona_id="professor")
+    monkeypatch.setitem(sys.modules, "numpy", None)
     with pytest.raises(tts.EngineUnavailable):
         next(engine.speak_stream("Anything at all.", voice))
 

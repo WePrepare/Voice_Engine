@@ -9,7 +9,7 @@ Interviews are spoken, and spoken interaction is a timing problem before it is a
 ```bash
 git clone https://github.com/WePrepare/Voice_Engine
 cd Voice_Engine/Backend
-python -m venv .venv && .venv/Scripts/python -m pip install -e ".[dev]"
+python -m venv .venv && .venv/Scripts/python -m pip install -e ".[dev,tts]"
 .venv/Scripts/python -m pytest          # no network, no API key
 cd ../Frontend && npm install && cd ..
 start_voice.bat                         # API on :8111, the voice check on :5211
