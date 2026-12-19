@@ -8,6 +8,7 @@ stopped, before this is switched on in a room (TODO, open problem 3).
 
 from __future__ import annotations
 
+import sys
 import time
 import uuid
 
@@ -188,6 +189,15 @@ def test_a_stream_that_cannot_be_made_raises_as_speak_does(engine):
     engine.state, engine.reason = "off", "turned off"
     voice = engine.cast.resolve(persona_id="professor")
     with pytest.raises(tts.EngineUnavailable):
+        next(engine.speak_stream("Anything at all.", voice))
+
+
+def test_a_stream_without_numpy_says_the_engine_is_unavailable(engine, monkeypatch):
+    """Even a cached sentence needs NumPy to decode. Without the tts extra the
+    stream must refuse the way speak does, not raise ImportError (a 500)."""
+    voice = engine.cast.resolve(persona_id="professor")
+    monkeypatch.setitem(sys.modules, "numpy", None)
+    with pytest.raises(tts.EngineUnavailable, match="tts extra"):
         next(engine.speak_stream("Anything at all.", voice))
 
 

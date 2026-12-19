@@ -868,7 +868,11 @@ class Engine:
         the rest comes from the sentence's own whole decoding — never silence,
         never a sentence made twice for the student. Raises
         `EngineUnavailable` as `speak` does."""
-        import numpy as np
+        try:
+            import numpy as np
+        except ImportError as exc:
+            # Even a cached WAV requires NumPy to decode it into samples.
+            raise EngineUnavailable("streaming requires the tts extra") from exc
 
         text = self.prepare(text, voice)
         if not text:
