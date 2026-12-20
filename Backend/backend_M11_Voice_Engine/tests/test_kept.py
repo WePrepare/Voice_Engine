@@ -95,9 +95,11 @@ def test_erasing_a_student_removes_their_answers_files_and_timings_only(client):
     keep(client, mine, my_turn)
     keep(client, theirs, their_turn, who=STRANGER)
     for session, who in ((mine, OWNER), (theirs, STRANGER)):
-        assert client.post(f"/v1/voice/{session}/timings", json=line(), headers=student(who)).status_code < 300
+        posted = client.post(f"/v1/voice/{session}/timings", json=line(), headers=student(who))
+        assert posted.status_code < 300
 
-    assert client.delete(f"/v1/voice/candidate/{OWNER}", headers=student(OWNER)).status_code == 204
+    erased = client.delete(f"/v1/voice/candidate/{OWNER}", headers=student(OWNER))
+    assert erased.status_code == 204
 
     assert not kept.path_for(mine, my_turn).exists()
     assert kept.path_for(theirs, their_turn).exists()
@@ -111,7 +113,8 @@ def test_erasing_a_student_removes_their_answers_files_and_timings_only(client):
 def test_a_student_cannot_erase_another_student(client):
     session, turn = uuid.uuid4(), uuid.uuid4()
     keep(client, session, turn)
-    assert client.delete(f"/v1/voice/candidate/{OWNER}", headers=student(STRANGER)).status_code == 403
+    refused = client.delete(f"/v1/voice/candidate/{OWNER}", headers=student(STRANGER))
+    assert refused.status_code == 403
     assert kept.path_for(session, turn).exists()
 
 
