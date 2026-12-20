@@ -61,9 +61,11 @@ Backend/.kept_audio/
 .face_builder/
 
 # Built heads (scripts/make_faces.py): 4 MB each, rebuilt from scripts/faces/portraits.json.
+# Never committed: LAM's weights and FLAME are non-commercial (faces/ATTRIBUTION.md).
 Backend/backend_M11_Voice_Engine/faces/*.zip
-# Each head's still (build_face.write_still) and the batch's staging folder: made beside it.
-Backend/backend_M11_Voice_Engine/faces/*.webp
+# Each head's still (build_face.write_still), about 30 KB, IS committed (2026-12-20): it is every
+# interviewer's and mentor's photo, and a fresh checkout or a server without it shows initials.
+# The stills come from FLUX.1-schnell and stable-diffusion.cpp (Apache-2.0, MIT).
 Backend/backend_M11_Voice_Engine/faces/.staging/
 # Backdrops that may not go in git (a pack someone bought): served on this
 # machine only (backdrops.py).
