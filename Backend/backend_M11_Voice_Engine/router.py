@@ -813,4 +813,30 @@ def forget_kept_answers(session_id: uuid.UUID, db: Session = Depends(get_session
     return Response(status_code=204)
 
 
+@router.delete("/voice/candidate/{candidate_id}", status_code=204, tags=["rights"])
+def erase_candidate(candidate_id: str, db: Session = Depends(get_session)) -> Response:
+    """"Delete everything" for one student (Platform_Shell `src/lib/erase.ts`).
+
+    Their kept answers (rows and audio files) and every line on the latency
+    ledger go. A word they flagged as said wrong stays, because the correction
+    helps everyone, but it no longer says who flagged it. Erasing a student
+    with nothing here is not an error, so a retry after a partial failure is safe.
+    The guard on the router has already checked that the caller is this student
+    (or staff), by the `candidate_id` in the path.
+    """
+    kept_rows = db.exec(select(KeptAnswer).where(KeptAnswer.candidate_id == candidate_id)).all()
+    sessions = {row.session_id for row in kept_rows}
+    for row in kept_rows:
+        db.delete(row)
+    for line in db.exec(select(LineTiming).where(LineTiming.candidate_id == candidate_id)).all():
+        db.delete(line)
+    for flag in db.exec(select(LexiconFlag).where(LexiconFlag.candidate_id == candidate_id)).all():
+        flag.candidate_id = None
+        db.add(flag)
+    db.commit()
+    for session_id in sessions:
+        kept.forget(session_id)
+    return Response(status_code=204)
+
+
 __all__ = ["router"]

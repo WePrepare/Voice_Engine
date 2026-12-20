@@ -87,6 +87,34 @@ def test_deleting_removes_the_files_not_just_the_rows(client):
     assert client.get(f"/v1/voice/{session}/audio", headers=student(OWNER)).json() == []
 
 
+def test_erasing_a_student_removes_their_answers_files_and_timings_only(client):
+    from .test_ledger import line
+
+    mine, theirs = uuid.uuid4(), uuid.uuid4()
+    my_turn, their_turn = uuid.uuid4(), uuid.uuid4()
+    keep(client, mine, my_turn)
+    keep(client, theirs, their_turn, who=STRANGER)
+    for session, who in ((mine, OWNER), (theirs, STRANGER)):
+        assert client.post(f"/v1/voice/{session}/timings", json=line(), headers=student(who)).status_code < 300
+
+    assert client.delete(f"/v1/voice/candidate/{OWNER}", headers=student(OWNER)).status_code == 204
+
+    assert not kept.path_for(mine, my_turn).exists()
+    assert kept.path_for(theirs, their_turn).exists()
+    summary = client.get("/v1/voice/timings/summary", headers=admin()).json()
+    assert summary["lines"] == 1 and summary["sessions"] == 1
+    assert client.get(f"/v1/voice/{theirs}/audio", headers=student(STRANGER)).json() != []
+    # Nothing left to erase is not an error, so a retry is safe.
+    assert client.delete(f"/v1/voice/candidate/{OWNER}", headers=student(OWNER)).status_code == 204
+
+
+def test_a_student_cannot_erase_another_student(client):
+    session, turn = uuid.uuid4(), uuid.uuid4()
+    keep(client, session, turn)
+    assert client.delete(f"/v1/voice/candidate/{OWNER}", headers=student(STRANGER)).status_code == 403
+    assert kept.path_for(session, turn).exists()
+
+
 def test_only_a_wav_is_kept(client):
     r = keep(client, uuid.uuid4(), uuid.uuid4(), body=b"not audio")
     assert r.status_code == 422
