@@ -185,7 +185,8 @@ function InterviewerRow({
         </span>
         <span className="block truncate text-xs text-ink-faint">
           {cast
-            ? `${cast.label} · ${cast.accent === "indian" ? "Indian English" : "a foreign accent"} · made by M11`
+            ? // Not "made by M11": a module code is not something a student knows (21 Dec live run, #118).
+              `${cast.label} · ${cast.accent === "indian" ? "Indian English" : "a foreign accent"} · their own voice`
             : describe(who.voice_id, chosen)}
         </span>
       </span>
@@ -252,7 +253,11 @@ export function VoiceCheck() {
       <PageHeader
         eyebrow="Voice"
         title="Hear your interviewers"
-        subtitle="Each one speaks in the voice this browser gives them. Play one to check your sound before an interview."
+        subtitle={
+          serverReady
+            ? "Each one speaks in their own voice. Play one to check your sound before an interview."
+            : "Each one speaks in the voice this browser gives them. Play one to check your sound before an interview."
+        }
         how={
           <>
             <p>
@@ -303,10 +308,13 @@ export function VoiceCheck() {
                   ? "The interviewers' own voices are warming up — this browser's voice speaks until they are ready."
                   : "The interviewers' own voices are not running, so this browser's voice speaks for them."}
             </p>
-            {settled && voices.length > 0 && !natural && (
+            {/* Only while the browser's voice is the one speaking, and said differently inside Edge: the
+                page told a student in Edge that the best voices "come with Microsoft Edge" (#118). */}
+            {settled && voices.length > 0 && !natural && !serverReady && (
               <p className="mt-2 text-xs text-ink-faint">
-                The most natural Indian-English voices (Neerja and Prabhat) come with Microsoft Edge.
-                This browser uses the closest it has.
+                {/\bEdg\//.test(navigator.userAgent)
+                  ? "Edge's most natural Indian-English voices (Neerja and Prabhat) are not on this computer, so the closest one it has speaks."
+                  : "The most natural Indian-English voices (Neerja and Prabhat) come with Microsoft Edge. This browser uses the closest it has."}
               </p>
             )}
             {settled && voices.length === 0 && (
