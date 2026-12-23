@@ -13,6 +13,7 @@ Nothing upstream is needed to boot, test or run. [`/v1/deps`](dependencies.txt) 
 ## Run
 
 ```bat
+cd Backend && python -m venv .venv && .venv\Scripts\python -m pip install -e ".[dev,tts]" && cd ..
 start_voice.bat
 cd Backend && python -m pytest
 ```

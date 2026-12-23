@@ -13,6 +13,12 @@ commercial deployment needs another way to make them.
 Each head's own `meta.json` repeats this: the persona, the date it was built,
 `"ai_generated": true`, and what it was made with.
 
+## The photos (`<persona>.webp`, committed since 2026-12-20)
+
+Every interviewer's and mentor's picture on every page: the room before (or without) the 3D head, the plan, the mentor page, the viva. Each is the FLUX portrait alone, centre-cropped and resized by `scripts/faces/make_stills.py`. No LAM, FLAME, face-tracking or matting model touches them, so they carry only the portrait's terms below (Apache-2.0 models, an MIT runner). Commercial use is allowed.
+
+Rebuilding a head with `scripts/make_faces.py` also writes a still beside it (`build_face.write_still`), and that one is matted by StyleMatte from LAM's CC BY-NC model package. Run `python scripts/faces/make_stills.py` afterwards, before committing, so that no committed photo comes from the non-commercial models.
+
 ## The portrait
 
 | What | Made by | Licence |
