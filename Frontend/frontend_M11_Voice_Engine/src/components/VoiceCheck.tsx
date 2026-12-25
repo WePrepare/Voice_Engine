@@ -260,14 +260,19 @@ export function VoiceCheck() {
         }
         how={
           <>
-            <p>
-              The voice is your browser's own speech, so nothing you hear here is sent anywhere. Each
-              interviewer asks for a kind of voice (Indian English, a woman's or a man's, a pace), and
-              the browser's closest match speaks for them.
-            </p>
+            {serverReady ? (
+              <p>Each interviewer has a voice of their own, made on our server. The AI voices are credited below.</p>
+            ) : (
+              <p>
+                Your browser reads the lines aloud. Each interviewer asks for a kind of voice (Indian
+                English, a woman's or a man's, a pace), and the browser's closest match speaks for them.
+                The most natural voices are online ones: for those, the browser sends the line to its
+                maker, Microsoft or Google, to be spoken.
+              </p>
+            )}
             <p>
               Every line an interviewer says is also on screen, so an interview works with the sound
-              off. Answering by voice, and the microphone check, come next.
+              off. You can answer by voice or by typing; the microphone check is at the end of this page.
             </p>
           </>
         }

@@ -10,7 +10,7 @@ Three rules, each enforced here rather than promised in a screen:
 - **Consent or nothing.** An upload that does not say the student chose to
   keep their answers is refused; nothing is written.
 - **Theirs.** An interview's answers are read by the student whose interview
-  it is (the guard, `access.py`) or by staff.
+  it is (the guard, `access.py`), or by an admin. No other staff.
 - **Gone when they say.** Deleting an interview's kept answers removes the
   files, not just the rows.
 """
