@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from "react";
 
 import {
   Button,
+  api,
   firstWordLost,
   heardBack,
   looksLikeBluetooth,
@@ -49,6 +50,9 @@ export function MicCheck() {
   });
   const [heard, setHeard] = useState<{ text: string; share: number; sure: number } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  /** Why the words couldn't be checked, in the voice service's own words: most
+   *  often that the student has no Groq key yet. */
+  const [unchecked, setUnchecked] = useState<string | null>(null);
   const began = useRef<number | null>(null);
 
   const listening = useListening({
@@ -67,10 +71,12 @@ export function MicCheck() {
         setStep("done");
         return;
       }
-      void serverAsrAvailable().then((ready) => {
+      void serverAsrAvailable().then(async (ready) => {
         if (!ready) {
           // No recogniser: the mic works (we heard speech), and that is all
-          // this browser can be told.
+          // this browser can be told, with why.
+          const state = await api.get<{ reason: string }>("/v1/voice/asr").catch(() => null);
+          setUnchecked(state?.reason || "The voice service isn't running.");
           setHeard({ text: "", share: 1, sure: 1 });
           setStep("done");
           return;
@@ -107,7 +113,7 @@ export function MicCheck() {
 
   const verdict = heard
     ? heard.text === ""
-      ? "Your microphone works — we heard you. (The voice service isn't running, so we couldn't check the words.)"
+      ? `Your microphone works: we heard you. We couldn't check the words. ${unchecked ?? ""}`.trim()
       : heard.share >= 0.8
         ? "We heard you clearly."
         : heard.share >= 0.4
